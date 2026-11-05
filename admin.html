@@ -121,6 +121,10 @@ th { font-size: 13px; color: var(--muted); font-weight: 600; }
 .group-detail-head { display: flex; align-items: center; gap: 10px; margin: 0 4px 12px; color: #1d3f8f; }
 .group-detail-head h2 { margin: 0; font-size: 18px; flex: 1; }
 .group-detail .card { border-color: #cddcf8; }
+/* Preguntas y respuestas */
+.qa { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; background: #fff; }
+.qa-text { white-space: pre-wrap; margin-top: 4px; }
+.qa-a { margin-top: 10px; padding: 8px 10px; border-left: 3px solid var(--ok); background: var(--ok-bg); border-radius: 6px; }
 /* Cuadrante de tutorías (como la hoja de cálculo) */
 .sheet-title { background: #0f9d58; color: #fff; text-align: center; padding: 8px 10px; border-radius: 8px 8px 0 0; font-weight: 600; }
 .sheet-sub { background: #0f9d58; color: #e6f4ea; text-align: center; font-size: 13px; padding: 0 10px 8px; }
@@ -163,6 +167,7 @@ table.grid td.mia button { margin-top: 4px; }
         <button data-tab="tutorias">Tutorías</button>
         <button data-tab="classes">Clases grupales</button>
         <button data-tab="entregas">Entregas <span id="ent-count" class="pill full hidden"></span></button>
+        <button data-tab="preguntas">Preguntas <span id="q-count" class="pill full hidden"></span></button>
         <button data-tab="mail">Correo</button>
       </nav>
       <button class="secondary small" id="logout">Salir</button>
@@ -347,6 +352,22 @@ Un saludo.</textarea></div>
           <div class="row" style="align-items:center"><h2 style="margin:0">Próximas clases grupales</h2>
             <div class="shrink"><button class="secondary small" id="classes-reload">Actualizar</button></div></div>
           <div id="classes-list"></div>
+        </div>
+      </div>
+
+      <!-- ================= PREGUNTAS ================= -->
+      <div data-panel="preguntas" class="hidden">
+        <div class="card">
+          <div class="row" style="align-items:end">
+            <h2 style="margin:0">Preguntas de los alumnos</h2>
+            <div class="shrink"><label>Grupo</label><select id="q-group"></select></div>
+            <div class="shrink"><label>Mostrar</label>
+              <select id="q-estado"><option value="pendiente">Sin responder</option><option value="respondida">Respondidas</option><option value="">Todas</option></select></div>
+            <div class="shrink"><button class="secondary small" id="q-reload">Actualizar</button></div>
+          </div>
+          <p class="muted">Las preguntas y tus respuestas las ven todos los alumnos del mismo grupo. Si el alumno marcó "sin mi nombre", sus compañeros ven "Un compañero"; tú siempre ves quién es.</p>
+          <div id="q-msg"></div>
+          <div id="q-list"></div>
         </div>
       </div>
 
@@ -537,6 +558,7 @@ Un saludo.</textarea></div>
       if (!token()) return showLogin();
       await loadInfo();
       loadEntregas(); // para el contador de pendientes de la pestaña
+      loadPreguntas();
       $('#boot').classList.add('hidden');
       $('#app').classList.remove('hidden');
     }
@@ -546,6 +568,7 @@ Un saludo.</textarea></div>
       document.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== tab));
       if ((tab === 'classes' || tab === 'tutorias') && !cal) loadCalendars();
       if (tab === 'entregas') loadEntregas();
+      if (tab === 'preguntas') loadPreguntas();
     }
     document.querySelectorAll('nav.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
@@ -564,6 +587,9 @@ Un saludo.</textarea></div>
       fillPresets();
       const eg = $('#ent-group').value;
       $('#ent-group').innerHTML = '<option value="">Todos</option>' + info.grupos.map((g) => `<option value="${esc(g.id)}">${esc(g.nombre)}</option>`).join('');
+      const qg = $('#q-group').value;
+      $('#q-group').innerHTML = '<option value="">Todos</option>' + info.grupos.map((g) => `<option value="${esc(g.id)}">${esc(g.nombre)}</option>`).join('');
+      $('#q-group').value = qg;
       $('#ent-group').value = eg;
       $('#gc-group').innerHTML = info.grupos.map((g) => `<option value="${esc(g.id)}">${esc(g.nombre)}</option>`).join('');
       $('#tut-group').innerHTML = '<option value="">Todos los grupos</option>' +
@@ -898,6 +924,70 @@ Un saludo.</textarea></div>
 
     $('#classes-reload').addEventListener('click', loadCalendars);
     $('#tut-reload').addEventListener('click', loadCalendars);
+
+    // ---------- Preguntas ----------
+    let preguntas = [];
+    async function loadPreguntas() {
+      $('#q-list').innerHTML = '<p class="loading">Cargando…</p>';
+      try {
+        preguntas = await adm('adminPreguntas');
+        renderPreguntas();
+      } catch (err) { flash($('#q-list'), err.message, false); }
+    }
+
+    function renderPreguntas() {
+      const pend = preguntas.filter((q) => !q.respuesta).length;
+      $('#q-count').textContent = pend;
+      $('#q-count').classList.toggle('hidden', !pend);
+      const g = $('#q-group').value, est = $('#q-estado').value;
+      const list = preguntas.filter((q) => (!g || q.grupoId === g)
+        && (!est || (est === 'pendiente' ? !q.respuesta : !!q.respuesta)));
+      const fecha = (f) => f ? fmtDay(f.slice(0, 10) + 'T12:00:00Z') + ', ' + f.slice(11, 16) : '';
+      $('#q-list').innerHTML = list.map((q) => `
+        <div class="qa">
+          <div class="row" style="align-items:center">
+            <div><b>${esc(q.alumno)}</b> <span class="muted">(${esc(q.grupo)}) · ${esc(fecha(q.fecha))}${q.anonima ? ' · publicada sin nombre' : ''}</span></div>
+            <div class="shrink"><button class="small danger" data-qdel="${esc(q.id)}">Borrar</button></div>
+          </div>
+          <div class="qa-text">${esc(q.texto)}</div>
+          ${q.respuesta ? `<div class="qa-a"><b>Tu respuesta</b> <span class="muted">· ${esc(fecha(q.fechaRespuesta))}</span><div class="qa-text">${esc(q.respuesta)}</div></div>` : ''}
+          <${q.respuesta ? 'details' : 'div'} style="margin-top:8px">${q.respuesta ? '<summary class="muted" style="cursor:pointer">Editar la respuesta</summary>' : ''}
+            <form class="q-form" data-id="${esc(q.id)}">
+              <textarea name="respuesta" style="min-height:80px" placeholder="Escribe tu respuesta…">${esc(q.respuesta || '')}</textarea>
+              <div class="row" style="margin-top:6px;align-items:center">
+                <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin:0"><input type="checkbox" name="avisar" ${q.respuesta ? '' : 'checked'}> Avisar por correo a ${esc(q.alumno)}</label>
+                <div class="shrink"><button type="submit">${q.respuesta ? 'Guardar cambios' : 'Responder'}</button></div>
+              </div>
+            </form>
+          </${q.respuesta ? 'details' : 'div'}>
+        </div>`).join('') || '<p class="muted">No hay preguntas en esta vista.</p>';
+    }
+
+    $('#q-list').addEventListener('submit', async (ev) => {
+      if (!ev.target.classList.contains('q-form')) return;
+      ev.preventDefault();
+      const f = ev.target;
+      const btn = f.querySelector('button');
+      btn.disabled = true;
+      try {
+        const r = await adm('adminAnswer', f.dataset.id, f.respuesta.value, f.avisar.checked);
+        flash($('#q-msg'), 'Respuesta publicada' + (r.correo ? (r.correo.enviados ? ' y aviso enviado al alumno.' : '. No se pudo enviar el aviso: ' + r.correo.fallidos.join(', ')) : '.'), !(r.correo && !r.correo.enviados));
+        await loadPreguntas();
+      } catch (err) {
+        flash($('#q-msg'), err.message, false);
+        btn.disabled = false;
+      }
+    });
+
+    $('#q-list').addEventListener('click', async (ev) => {
+      const id = ev.target.dataset.qdel;
+      if (!id || !confirm('¿Borrar esta pregunta (y su respuesta)? Dejará de verse en el grupo.')) return;
+      try { await adm('adminDeleteQuestion', id); loadPreguntas(); }
+      catch (err) { flash($('#q-msg'), err.message, false); }
+    });
+
+    ['q-group', 'q-estado'].forEach((id) => $('#' + id).addEventListener('change', renderPreguntas));
+    $('#q-reload').addEventListener('click', loadPreguntas);
 
     // ---------- Entregas ----------
     let entregas = [];

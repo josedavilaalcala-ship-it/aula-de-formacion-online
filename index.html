@@ -121,6 +121,10 @@ th { font-size: 13px; color: var(--muted); font-weight: 600; }
 .group-detail-head { display: flex; align-items: center; gap: 10px; margin: 0 4px 12px; color: #1d3f8f; }
 .group-detail-head h2 { margin: 0; font-size: 18px; flex: 1; }
 .group-detail .card { border-color: #cddcf8; }
+/* Preguntas y respuestas */
+.qa { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; background: #fff; }
+.qa-text { white-space: pre-wrap; margin-top: 4px; }
+.qa-a { margin-top: 10px; padding: 8px 10px; border-left: 3px solid var(--ok); background: var(--ok-bg); border-radius: 6px; }
 /* Cuadrante de tutorías (como la hoja de cálculo) */
 .sheet-title { background: #0f9d58; color: #fff; text-align: center; padding: 8px 10px; border-radius: 8px 8px 0 0; font-weight: 600; }
 .sheet-sub { background: #0f9d58; color: #e6f4ea; text-align: center; font-size: 13px; padding: 0 10px 8px; }
@@ -192,6 +196,20 @@ table.grid td.mia button { margin-top: 4px; }
         </form>
         <div id="upload-msg"></div>
         <div id="entregas" style="margin-top:10px"></div>
+      </div>
+
+      <div class="card">
+        <h2>Preguntas y respuestas</h2>
+        <p class="muted">Pregunta tus dudas sobre el curso. El profesor las responde aquí y las ven todos los compañeros de tu grupo.</p>
+        <form id="ask-form">
+          <textarea name="texto" maxlength="2000" required placeholder="Escribe tu pregunta…" style="min-height:90px"></textarea>
+          <div class="row" style="margin-top:8px;align-items:center">
+            <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin:0"><input type="checkbox" name="anonima"> Publicar sin mi nombre</label>
+            <div class="shrink"><button type="submit" id="ask-btn">Publicar pregunta</button></div>
+          </div>
+        </form>
+        <div id="ask-msg"></div>
+        <div id="preguntas" style="margin-top:12px"></div>
       </div>
 
       <div class="card">
@@ -446,11 +464,54 @@ table.grid td.mia button { margin-top: 4px; }
         : '<p class="muted">Ahora mismo no hay huecos de tutoría publicados.</p>';
 
       renderEntregas();
+      renderPreguntas();
 
       $('#docs').innerHTML = state.documentos.length ? state.documentos.map((d) => `
         <div class="slot"><span class="info"><a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.nombre)}</a></span></div>`).join('')
         : '<p class="muted">Tu profesor aún no ha compartido documentos.</p>';
     }
+
+    // ---------- Preguntas y respuestas ----------
+    function renderPreguntas() {
+      const fecha = (f) => f ? fmtDay(f.slice(0, 10) + 'T12:00:00Z') + ', ' + f.slice(11, 16) : '';
+      const list = state.preguntas || [];
+      $('#preguntas').innerHTML = list.map((q) => `
+        <div class="qa">
+          <div class="qa-q"><b>${esc(q.autor)}${q.mia ? ' (tú)' : ''}</b> <span class="muted">· ${esc(fecha(q.fecha))}</span>
+            <div class="qa-text">${esc(q.texto)}</div></div>
+          ${q.respuesta
+            ? `<div class="qa-a"><b>Profesor</b> <span class="muted">· ${esc(fecha(q.fechaRespuesta))}</span><div class="qa-text">${esc(q.respuesta)}</div></div>`
+            : `<div class="muted" style="margin-top:6px">⏳ Pendiente de respuesta ${q.mia ? `<button class="small danger" data-qdel="${esc(q.id)}">Borrar</button>` : ''}</div>`}
+        </div>`).join('') || '<p class="muted">Todavía no hay preguntas en tu grupo. ¡Sé el primero!</p>';
+    }
+
+    $('#ask-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      $('#ask-btn').disabled = true;
+      try {
+        state = await call('studentAsk', store.get('aula_token'), f.texto.value, f.anonima.checked);
+        f.reset();
+        render();
+        flash($('#ask-msg'), 'Pregunta publicada. Te avisaremos por correo cuando tenga respuesta.');
+      } catch (err) {
+        if (err.message === 'SESION') return load();
+        flash($('#ask-msg'), err.message, false);
+      }
+      $('#ask-btn').disabled = false;
+    });
+
+    $('#preguntas').addEventListener('click', async (e) => {
+      const id = e.target.dataset.qdel;
+      if (!id || !confirm('¿Borrar tu pregunta?')) return;
+      try {
+        state = await call('studentDeleteQuestion', store.get('aula_token'), id);
+        render();
+      } catch (err) {
+        if (err.message === 'SESION') return load();
+        flash($('#ask-msg'), err.message, false);
+      }
+    });
 
     // ---------- Mis trabajos ----------
     function renderEntregas() {
