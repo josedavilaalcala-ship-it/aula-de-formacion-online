@@ -1029,7 +1029,10 @@ Un saludo.</textarea></div>
         </div>
         <div style="margin-top:8px"><label>Comentario para ${esc(e.alumno)}</label><textarea name="comentario" style="min-height:80px">${esc(e.comentario || '')}</textarea></div>
         <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:6px"><input type="checkbox" name="enviar" checked> Enviárselo por correo (con el archivo adjunto)</label>
-        <div style="margin-top:8px"><button type="submit">Devolver corregido</button></div>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+          <button type="submit">Devolver corregido</button>
+          <button type="button" class="danger" data-entdel="${esc(e.id)}">Borrar entrega</button>
+        </div>
       </form>`;
     }
 
@@ -1061,6 +1064,22 @@ Un saludo.</textarea></div>
         flash($('#ent-msg'), err.message, false);
         btn.disabled = false;
         btn.textContent = 'Devolver corregido';
+      }
+    });
+
+    $('#ent-list').addEventListener('click', async (ev) => {
+      const id = ev.target.dataset.entdel;
+      if (!id) return;
+      const e = entregas.find((x) => x.id === id);
+      if (!confirm(`¿Borrar la entrega «${e.titulo}» de ${e.alumno}?\n\nDesaparecerá del panel y de la web del alumno, y sus archivos irán a la papelera de Drive. El alumno no recibe ningún aviso.`)) return;
+      ev.target.disabled = true;
+      try {
+        await adm('adminDeleteEntrega', id);
+        flash($('#ent-msg'), 'Entrega borrada.');
+        await loadEntregas();
+      } catch (err) {
+        flash($('#ent-msg'), err.message, false);
+        ev.target.disabled = false;
       }
     });
 
